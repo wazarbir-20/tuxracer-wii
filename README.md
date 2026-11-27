@@ -60,19 +60,23 @@ together with the game's `data/` folder, `meta.xml` and `icon.png` (all found in
 | `port/tclcompat/` | Implements the Tcl 8.3 C API that the game uses, on top of Jim Tcl |
 | `jimtcl/` | Jim Tcl source (commit 2f8e155) |
 
-## Notes on the port
+## What was changed for the Wii
 
-These are the behaviours that differ between the Dolphin emulator and a real Wii:
+The game plays the same as the original PC version: same courses, music, modes and
+graphics. The changes are only what the Wii needs:
 
-- **UI clipped on real hardware.** The game draws its 2D interface exactly on the
-  far plane of its orthographic projection. Dolphin keeps that geometry, while real GX
-  hardware clips it away. `glOrtho` is wrapped to widen the depth range by 1%.
-- **Slow image loading from SD.** The SGI `.rgb` loader seeks and reads row by row,
-  which is very slow on a real SD card. Images are now read into RAM in one go.
-- **SD writes stall the game.** Logging to the SD card costs tens of milliseconds
-  per write, so release builds only log at load time or if the game hangs.
-- **Quitting.** `SDL_Quit()` hangs on the Wii, so quitting stops audio and video directly
-  and then returns to the loader.
+- **Controls** were added for the Wii Remote, Nunchuk and GameCube controller.
+  The original game only supported a keyboard and mouse.
+- **Graphics** go through OpenGX, a library that translates the game's PC graphics
+  calls into ones the Wii understands.
+- **Scripts**: the game describes its courses and menus in the Tcl scripting language,
+  which has no Wii version. A small compatible engine (Jim Tcl) runs them instead.
+- **A few bugs** that only appeared on a real console, not in the Dolphin emulator,
+  were fixed. These included a blank blue screen, course loading that seemed to freeze,
+  and quitting to a black screen.
+
+Developers porting other OpenGL games to the Wii may find the technical details in
+[PORTING_NOTES.md](PORTING_NOTES.md) useful.
 
 ## Credits
 
