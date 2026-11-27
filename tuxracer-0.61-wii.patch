@@ -1,0 +1,317 @@
+diff --git a/src/course_load.c b/src/course_load.c
+index 6b2da1f..42d3ba3 100644
+--- a/src/course_load.c
++++ b/src/course_load.c
+@@ -335,6 +335,7 @@ void load_course( char *course )
+     char buff[BUFF_LEN];
+     char cwd[BUFF_LEN];
+ 
++    fprintf(stderr, "[load] before reset_course()\n");
+     reset_course();
+ 
+     if ( getcwd( cwd, BUFF_LEN ) == NULL ) {
+@@ -358,20 +359,25 @@ void load_course( char *course )
+     check_assertion( !Tcl_InterpDeleted( g_game.tcl_interp ),
+ 		     "Tcl interpreter deleted" );
+ 
++    fprintf(stderr, "[load] before calc_normals()\n");
+     calc_normals();
+ 
++    fprintf(stderr, "[load] before fill_gl_arrays()\n");
+     fill_gl_arrays();
+ 
++    fprintf(stderr, "[load] before init_course_quadtree\n");
+     init_course_quadtree( elevation, nx, ny, course_width/(nx-1.), 
+ 			  -course_length/(ny-1),
+ 			  g_game.player[local_player()].view.pos, 
+ 			  getparam_course_detail_level() );
+ 
++    fprintf(stderr, "[load] before init_track_marks()\n");
+     init_track_marks();
+ 
+     course_loaded = True;
+ 
+     /* flush unused audio files */
++    fprintf(stderr, "[load] before delete_unused_audio_data()\n");
+     delete_unused_audio_data();
+ } 
+ 
+diff --git a/src/game_config.c b/src/game_config.c
+index f12bb2d..6d1e979 100644
+--- a/src/game_config.c
++++ b/src/game_config.c
+@@ -114,26 +114,26 @@ struct param {
+  */
+ 
+ #define INIT_PARAM( nam, val, typename, commnt ) \
+-   Params. ## nam ## .loaded = False; \
+-   Params. ## nam ## .name = #nam; \
+-   Params. ## nam ## .deflt. ## typename ## _val  = val; \
+-   Params. ## nam ## .comment = commnt;
++   Params.nam.loaded = False; \
++   Params.nam.name = #nam; \
++   Params.nam.deflt.typename ## _val  = val; \
++   Params.nam.comment = commnt;
+ 
+ #define INIT_PARAM_STRING( nam, val, commnt ) \
+    INIT_PARAM( nam, val, string, commnt ); \
+-   Params. ## nam ## .type = PARAM_STRING;
++   Params.nam.type = PARAM_STRING;
+ 
+ #define INIT_PARAM_CHAR( nam, val, commnt ) \
+    INIT_PARAM( nam, val, char, commnt ); \
+-   Params. ## nam ## .type = PARAM_CHAR;
++   Params.nam.type = PARAM_CHAR;
+ 
+ #define INIT_PARAM_INT( nam, val, commnt ) \
+    INIT_PARAM( nam, val, int, commnt ); \
+-   Params. ## nam ## .type = PARAM_INT;
++   Params.nam.type = PARAM_INT;
+ 
+ #define INIT_PARAM_BOOL( nam, val, commnt ) \
+    INIT_PARAM( nam, val, bool, commnt ); \
+-   Params. ## nam ## .type = PARAM_BOOL;
++   Params.nam.type = PARAM_BOOL;
+ 
+ 
+ /*
+@@ -310,13 +310,13 @@ void set_param_bool( struct param *p, bool_t new_val )
+  */
+ #define FN_PARAM( name, typename, type ) \
+     type getparam_ ## name() { \
+-        if ( !Params. ## name ## .loaded ) { \
+-            fetch_param_ ## typename( &( Params. ## name ) ); \
++        if ( !Params.name.loaded ) { \
++            fetch_param_ ## typename( &( Params.name ) ); \
+         } \
+-        return Params. ## name ## .val. ## typename ## _val; \
++        return Params.name.val.typename ## _val; \
+     } \
+     void setparam_ ## name( type val) { \
+-        set_param_ ## typename( &( Params. ## name ), val ); } 
++        set_param_ ## typename( &( Params.name ), val ); } 
+ 
+ #define FN_PARAM_STRING( name ) \
+     FN_PARAM( name, string, char* )
+diff --git a/src/gl_util.c b/src/gl_util.c
+index 092b3eb..d613b1b 100644
+--- a/src/gl_util.c
++++ b/src/gl_util.c
+@@ -399,7 +399,9 @@ void init_opengl_extensions()
+ {
+     get_gl_proc_fptr_t get_gl_proc;
+ 
+-#if defined( HAVE_SDL )
++#if defined( GEKKO )
++    get_gl_proc = NULL; /* OpenGX has no glLockArraysEXT; SDL-wii returns a bogus pointer */
++#elif defined( HAVE_SDL )
+     get_gl_proc = (get_gl_proc_fptr_t) SDL_GL_GetProcAddress;
+ #elif defined( WIN32 )
+     get_gl_proc = (get_gl_proc_fptr_t) wglGetProcAddress;
+diff --git a/src/image.c b/src/image.c
+index 2a183b1..4b0e418 100644
+--- a/src/image.c
++++ b/src/image.c
+@@ -60,7 +60,7 @@ static Image *ImageOpen(char *fileName)
+       fprintf(stderr, "Out of memory!\n");
+       winsys_exit(-1);
+     }
+-  if ((image->file = fopen(fileName, "rb")) == NULL) 
++  if ((image->file = wii_fopen_mem(fileName)) == NULL) 
+     {
+       free( image );
+       return NULL;
+diff --git a/src/loading.c b/src/loading.c
+index f97b090..0aafd4e 100644
+--- a/src/loading.c
++++ b/src/loading.c
+@@ -135,6 +135,7 @@ void loading_loop( scalar_t time_step )
+ 	loaded_conditions = g_game.race.conditions;
+     }
+ 
++    fprintf(stderr, "[load] course loaded\n");
+     set_course_mirroring( g_game.race.mirrored );
+ 
+     /* We're done here, enter INTRO mode */
+diff --git a/src/main.c b/src/main.c
+index cfa7f92..aa92ed1 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -78,9 +78,11 @@ void cleanup(void)
+     write_config_file();
+     write_saved_games();
+ 
++#ifndef GEKKO /* hangs on Wii; wii_exit() stops audio/video itself */
+     shutdown_audio();
+ 
+     winsys_shutdown();
++#endif
+ }
+ 
+ void read_game_init_script()
+@@ -122,6 +124,9 @@ void read_game_init_script()
+ 
+ int main( int argc, char **argv ) 
+ {
++#ifdef GEKKO
++    wii_early_init();
++#endif
+     /* Print copyright notice */
+     fprintf( stderr, "Tux Racer " VERSION " -- a Sunspire Studios Production "
+ 	     "(http://www.sunspirestudios.com)\n"
+diff --git a/src/racing.c b/src/racing.c
+index c56fcfa..dc986a1 100644
+--- a/src/racing.c
++++ b/src/racing.c
+@@ -386,19 +386,31 @@ void racing_loop( scalar_t time_step )
+ 	}
+     }
+ 
++#ifdef GEKKO
++    wii_section("physics");
++#endif
+     update_player_pos( plyr, time_step );
+ 	
+     /* 
+      * Track Marks
+      */
++#ifdef GEKKO
++    wii_section("track_marks");
++#endif
+     add_track_mark( plyr );
+ 
+ 
++#ifdef GEKKO
++    wii_section("view");
++#endif
+     update_view( plyr, time_step );
+ 
+     setup_view_frustum( plyr, NEAR_CLIP_DIST, 
+ 			getparam_forward_clip_distance() );
+ 
++#ifdef GEKKO
++    wii_section("sky");
++#endif
+     draw_sky(plyr->view.pos);
+ 
+     draw_fog_plane();
+@@ -406,21 +418,39 @@ void racing_loop( scalar_t time_step )
+     set_course_clipping( True );
+     set_course_eye_point( plyr->view.pos );
+     setup_course_lighting();
++#ifdef GEKKO
++    wii_section("course");
++#endif
+     render_course();
++#ifdef GEKKO
++    wii_section("trees");
++#endif
+     draw_trees();
+ 
+     if ( getparam_draw_particles() ) {
++#ifdef GEKKO
++    wii_section("particles");
++#endif
+ 	update_particles( time_step );
+ 	draw_particles( plyr );
+     }
+ 
++#ifdef GEKKO
++    wii_section("tux");
++#endif
+     draw_tux();
+     draw_tux_shadow();
+ 
++#ifdef GEKKO
++    wii_section("hud");
++#endif
+     draw_hud( plyr );
+ 
+     reshape( width, height );
+ 
++#ifdef GEKKO
++    wii_section("swap");
++#endif
+     winsys_swap_buffers();
+ 
+     g_game.time += time_step;
+diff --git a/src/textures.c b/src/textures.c
+index f150f0b..d55ffd5 100644
+--- a/src/textures.c
++++ b/src/textures.c
+@@ -123,8 +123,14 @@ bool_t load_texture( char *texname, char *filename, int repeatable )
+ 	glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP );
+     }
+     glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
++#ifdef GEKKO
++    /* OpenGX mishandles the mip levels uploaded by gluBuild2DMipmaps
++       (textures show their smallest level): no mipmaps on the Wii */
++    glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
++#else
+     glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 
+                      get_min_filter() );
++#endif
+ 
+     /* Check if we need to scale image */
+     glGetIntegerv( GL_MAX_TEXTURE_SIZE, &max_texture_size );
+@@ -157,9 +163,18 @@ bool_t load_texture( char *texname, char *filename, int repeatable )
+ 	texImage->sizeY = max_texture_size;
+     }
+ 
++#ifdef GEKKO
++    {
++        glTexImage2D( GL_TEXTURE_2D, 0, texImage->sizeZ == 3 ? GL_RGB : GL_RGBA,
++                      texImage->sizeX, texImage->sizeY, 0,
++                      texImage->sizeZ == 3 ? GL_RGB : GL_RGBA,
++                      GL_UNSIGNED_BYTE, texImage->data );
++    }
++#else
+     gluBuild2DMipmaps( GL_TEXTURE_2D, texImage->sizeZ, texImage->sizeX,
+ 		       texImage->sizeY, texImage->sizeZ == 3 ? GL_RGB : GL_RGBA, 
+ 		       GL_UNSIGNED_BYTE, texImage->data );
++#endif
+ 
+     free( texImage->data );
+     free( texImage );
+diff --git a/src/winsys.c b/src/winsys.c
+index d932a1d..a0cfb78 100644
+--- a/src/winsys.c
++++ b/src/winsys.c
+@@ -164,7 +164,14 @@ void winsys_set_passive_motion_func( winsys_motion_func_t func )
+ */
+ void winsys_swap_buffers()
+ {
++#ifdef GEKKO
++    wii_before_swap();
++    wii_crumb("SDL_GL_SwapBuffers", "");
++#endif
+     SDL_GL_SwapBuffers();
++#ifdef GEKKO
++    wii_crumb("game code after swap", ""); wii_swaps++; wii_frame_timing();
++#endif
+ }
+ 
+ 
+@@ -333,6 +340,11 @@ void winsys_process_events()
+ 	SDL_LockAudio();
+ 	SDL_UnlockAudio();
+ 
++#ifdef GEKKO
++	/* Wiimote / GameCube pad -> menu keys (see port/wii/wii_joystick.c) */
++	wii_input_frame( g_game.mode == RACING, (int) g_game.mode );
++#endif
++
+ 	while ( SDL_PollEvent( &event ) ) {
+ 	    
+ 	    switch ( event.type ) {
+@@ -446,7 +458,9 @@ void winsys_exit( int code )
+     if ( atexit_func ) {
+ 	(*atexit_func)();
+     }
+-    
++#ifdef GEKKO
++    wii_exit( code );
++#endif
+     exit( code );
+ }
+ 

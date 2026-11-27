@@ -1,0 +1,4 @@
+port/build/
+port/*.dol
+port/*.elf
+dist/
